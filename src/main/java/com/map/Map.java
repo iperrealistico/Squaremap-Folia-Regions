@@ -20,6 +20,7 @@ public class Map extends JavaPlugin {
     private final Key layerKey = Key.of("folia_regions");
     private int shiftValue = 4;
     private ScheduledTask task;
+    private ChunkCoordinateReaders chunkCoordinates;
     private final java.util.Map<UUID, SimpleLayerProvider> providers = new HashMap<>();
 
     @Override
@@ -109,8 +110,13 @@ public class Map extends JavaPlugin {
                     Object mid = getCenter.invoke(region);
                     if (mid == null) continue;
 
-                    int cx = mid.getClass().getField("x").getInt(mid);
-                    int cz = mid.getClass().getField("z").getInt(mid);
+                    if (chunkCoordinates == null) {
+                        Class<?> chunkPos = mid.getClass();
+                        chunkCoordinates = new ChunkCoordinateReaders(
+                                chunkCoordinateReader(chunkPos, "x"), chunkCoordinateReader(chunkPos, "z"));
+                    }
+                    int cx = chunkCoordinates.x().read(mid);
+                    int cz = chunkCoordinates.z().read(mid);
 
                     List<Point> pts = new ArrayList<>();
                     for (long k : sectionKeys) {
@@ -142,6 +148,25 @@ public class Map extends JavaPlugin {
             }
         } catch (Throwable ignored) {}
     }
+
+    private static ChunkCoordinateReader chunkCoordinateReader(Class<?> chunkPos, String coordinate)
+            throws ReflectiveOperationException {
+        try {
+            Method accessor = chunkPos.getMethod(coordinate);
+            return position -> (int) accessor.invoke(position);
+        } catch (NoSuchMethodException ignored) {
+            // Older Folia builds expose ChunkPos coordinates as public fields.
+            Field field = chunkPos.getField(coordinate);
+            return field::getInt;
+        }
+    }
+
+    @FunctionalInterface
+    private interface ChunkCoordinateReader {
+        int read(Object position) throws ReflectiveOperationException;
+    }
+
+    private record ChunkCoordinateReaders(ChunkCoordinateReader x, ChunkCoordinateReader z) {}
 
     private Field findField(Class<?> clazz, String name) {
         Class<?> current = clazz;
